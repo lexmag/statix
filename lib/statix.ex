@@ -401,7 +401,7 @@ defmodule Statix do
         Conn.open(conn)
       end)
 
-    Statix.ConnTracker.set(path, connections)
+    Statix.ConnTracker.set(path, connections, conn_template: conn)
   end
 
   def open(%__MODULE__{conn: conn, pool: pool}) do
@@ -425,7 +425,16 @@ defmodule Statix do
 
       case Statix.ConnTracker.get(path) do
         {:ok, conn} ->
-          Conn.transmit(conn, type, key, to_string(value), options)
+          already_unhealthy = Statix.ConnTracker.unhealthy?(path)
+
+          result =
+            Conn.transmit(conn, type, key, to_string(value), options, log: !already_unhealthy)
+
+          with {:error, _} <- result do
+            Statix.ConnTracker.report_send_error(path)
+          end
+
+          result
 
         {:error, :not_found} ->
           {:error, :socket_not_found}
